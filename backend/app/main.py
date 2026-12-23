@@ -1,4 +1,5 @@
-﻿from datetime import datetime, timedelta, timezone
+from .auth import router as auth_router, verify_internal_user
+from datetime import datetime, timedelta, timezone
 from math import radians, sin, cos, sqrt, atan2
 from typing import Optional
 
@@ -15,6 +16,8 @@ from .models import (
 app = FastAPI(title="Twiggy Commerce API", version="1.0.0")
 
 
+
+app.include_router(auth_router)
 @app.on_event("startup")
 def startup():
     Base.metadata.create_all(bind=engine)
@@ -28,9 +31,14 @@ def get_db():
         db.close()
 
 
-def user_id(x_user_id: str = Header(default="demo-user")):
-    return x_user_id.strip() or "demo-user"
-
+def user_id(
+    x_twiggy_user: str = Header(default=""),
+    x_twiggy_signature: str = Header(default=""),
+) -> str:
+    return verify_internal_user(
+        x_twiggy_user,
+        x_twiggy_signature,
+    )
 
 def normalize_allergens(values):
     aliases = {
@@ -113,21 +121,25 @@ CITY_CENTRES = {
 
 
 class AddItemRequest(BaseModel):
-    dish_id: str
+    dish_id: str = Field(min_length=5, max_length=8, pattern=r"^D[0-9]{4}$")
     quantity: int = Field(default=1, ge=1, le=20)
-    diet: Optional[str] = None
-    allergens: list[str] = Field(default_factory=list)
+    diet: Optional[str] = Field(default=None, max_length=20)
+    allergens: list[str] = Field(default_factory=list, max_length=20)
 
 
 class PreviewRequest(BaseModel):
-    city: str
-    delivery_address: str = Field(min_length=3)
-    latitude: Optional[float] = None
-    longitude: Optional[float] = None
+    city: str = Field(min_length=2, max_length=80)
+    delivery_address: str = Field(min_length=3, max_length=500)
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
 
 
 class PlaceOrderRequest(BaseModel):
-    confirmation_id: str
+    confirmation_id: str = Field(
+        min_length=36,
+        max_length=36,
+        pattern=r"^[0-9a-fA-F-]{36}$"
+    )
     confirm_high_value: bool = False
 
 
@@ -274,6 +286,8 @@ def add_to_cart(
 
     existing = next((x for x in cart.items if x.dish_id == dish.id), None)
     if existing:
+        if existing.quantity + request.quantity > 20:
+            raise HTTPException(400, "Maximum quantity per dish is 20")
         existing.quantity += request.quantity
     else:
         cart.items.append(CartItem(dish_id=dish.id, quantity=request.quantity))
@@ -320,6 +334,9 @@ def preview_order(
     uid: str = Depends(user_id),
     db: Session = Depends(get_db),
 ):
+    if (request.latitude is None) != (request.longitude is None):
+        raise HTTPException(400, "Latitude and longitude must be supplied together")
+
     cart = get_active_cart(db, uid)
     if not cart.items:
         raise HTTPException(400, "Cart is empty")
@@ -384,7 +401,12 @@ def place_order(
     uid: str = Depends(user_id),
     db: Session = Depends(get_db),
 ):
-    confirmation = db.get(OrderConfirmation, request.confirmation_id)
+    # Lock the confirmation row so concurrent requests cannot both consume it.
+    confirmation = db.scalar(
+        select(OrderConfirmation)
+        .where(OrderConfirmation.id == request.confirmation_id)
+        .with_for_update()
+    )
 
     if not confirmation or confirmation.user_id != uid:
         raise HTTPException(404, "Confirmation not found")
@@ -409,6 +431,10 @@ def place_order(
     restaurant = db.get(Restaurant, restaurant_id)
     if not restaurant or not restaurant.is_open:
         raise HTTPException(409, "Restaurant is currently closed")
+
+    # Re-check the confirmation after acquiring the database row lock.
+    if confirmation.used:
+        raise HTTPException(409, "Confirmation has already been used")
 
     order = Order(
         user_id=uid,

@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import (
@@ -17,6 +17,26 @@ def uid():
 
 def utcnow():
     return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=uid
+    )
+    email: Mapped[str] = mapped_column(
+        String(254), unique=True, index=True, nullable=False
+    )
+    password_hash: Mapped[str] = mapped_column(
+        String(256), nullable=False
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
 
 
 class Restaurant(Base):
