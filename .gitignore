@@ -7,3 +7,15 @@ __pycache__/
 .next/
 node_modules/
 .pytest_cache/
+
+# Temporary backups
+*.bak
+*.before-*
+*.scrypt-backup-*
+*.py.20*.bak
+
+# Generated TypeScript files
+*.tsbuildinfo
+
+*.bak-*
+*.auth-backup-*
