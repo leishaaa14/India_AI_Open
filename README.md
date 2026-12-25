@@ -6,7 +6,7 @@ Twiggy Genie is a conversational food-commerce prototype built for the India AI 
 
 ## Links
 
-- **Live application:** [\\[Add your Vercel production URL before submission\\]](https://india-ai-open-leishas-projects.vercel.app)
+- **Live application:** [https://india-ai-open-leishas-projects.vercel.app](https://india-ai-open-leishas-projects.vercel.app)
 - **Repository:** https://github.com/leishaaa14/India_AI_Open
 - **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
