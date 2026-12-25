@@ -19,3 +19,6 @@ node_modules/
 
 *.bak-*
 *.auth-backup-*
+
+# Temporary development patches
+/patch_*.py
