@@ -261,6 +261,93 @@ def get_menu(
     }
 
 
+
+@app.get("/dishes/search")
+def search_dishes(
+    city: str,
+    q: Optional[str] = None,
+    diet: Optional[str] = None,
+    max_price: Optional[int] = Query(default=None, ge=0),
+    spice_min: Optional[int] = Query(default=None, ge=0, le=5),
+    spice_max: Optional[int] = Query(default=None, ge=0, le=5),
+    allergens: list[str] = Query(default=[]),
+    open_only: bool = True,
+    limit: int = Query(default=15, ge=1, le=50),
+    db: Session = Depends(get_db),
+):
+    if diet:
+        diet = diet.strip().lower()
+        diet = {
+            "vegetarian": "veg",
+            "non-vegetarian": "non_veg",
+            "non vegetarian": "non_veg",
+            "non-veg": "non_veg"
+        }.get(diet, diet)
+
+    if spice_min is not None and spice_max is not None:
+        if spice_min > spice_max:
+            raise HTTPException(400, "Invalid spice range")
+
+    stmt = (
+        select(Dish, Restaurant)
+        .join(Restaurant, Dish.restaurant_id == Restaurant.id)
+        .where(func.lower(Restaurant.city) == city.strip().lower())
+    )
+
+    if open_only:
+        stmt = stmt.where(Restaurant.is_open.is_(True))
+
+    if q and q.strip():
+        for word in q.strip().lower().split():
+            stmt = stmt.where(
+                func.lower(Dish.name).contains(word, autoescape=True)
+            )
+
+    if max_price is not None:
+        stmt = stmt.where(Dish.price <= max_price)
+
+    if spice_min is not None:
+        stmt = stmt.where(Dish.spice_level >= spice_min)
+
+    if spice_max is not None:
+        stmt = stmt.where(Dish.spice_level <= spice_max)
+
+    rows = db.execute(
+        stmt.order_by(Dish.rating.desc(), Dish.id)
+    ).all()
+
+    results = []
+
+    for dish, restaurant in rows:
+        if not allowed_diet(dish, diet):
+            continue
+
+        if not allowed_allergens(dish, allergens):
+            continue
+
+        results.append({
+            "id": dish.id,
+            "name": dish.name,
+            "restaurant_id": restaurant.id,
+            "restaurant_name": restaurant.name,
+            "city": restaurant.city,
+            "veg_type": dish.veg_type,
+            "jain_friendly": dish.jain_friendly,
+            "spice_level": dish.spice_level,
+            "allergens": dish.allergens,
+            "price": dish.price,
+            "prep_minutes": dish.prep_minutes,
+            "rating": dish.rating,
+        })
+
+        if len(results) >= limit:
+            break
+
+    return {
+        "count": len(results),
+        "dishes": results,
+    }
+
 @app.post("/cart/items")
 def add_to_cart(
     request: AddItemRequest,
@@ -424,7 +511,7 @@ def place_order(
     if confirmation.total > 2000 and not request.confirm_high_value:
         raise HTTPException(
             409,
-            "Order exceeds ₹2,000. Additional explicit confirmation is required."
+            "Order exceeds â‚¹2,000. Additional explicit confirmation is required."
         )
 
     restaurant_id = confirmation.cart_snapshot[0]["restaurant_id"]

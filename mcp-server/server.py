@@ -212,6 +212,67 @@ def search_restaurants(
 
 
 
+
+@mcp.tool()
+def search_dishes(
+    city: str,
+    query: Optional[str] = None,
+    diet: Optional[str] = None,
+    max_price: Optional[int] = None,
+    spice_min: Optional[int] = None,
+    spice_max: Optional[int] = None,
+    allergens: Optional[list[str]] = None,
+    open_only: bool = True,
+    limit: int = 15,
+) -> dict:
+    """Search individual dishes across restaurants in a city. Use this tool for dish recommendations, budget, dietary, spice and allergen requirements. Spice scale: 0 mild to 5 very spicy."""
+
+    city = valid_text(city, "city", 80)
+    diet = valid_diet(diet)
+
+    if query is not None:
+        query = valid_text(query, "query", 100)
+
+    if max_price is not None and (
+        type(max_price) is not int or max_price < 0
+    ):
+        raise ValueError("Invalid max_price.")
+
+    for value in (spice_min, spice_max):
+        if value is not None and (
+            type(value) is not int or not 0 <= value <= 5
+        ):
+            raise ValueError("Spice level must be between 0 and 5.")
+
+    if (
+        spice_min is not None
+        and spice_max is not None
+        and spice_min > spice_max
+    ):
+        raise ValueError("Invalid spice range.")
+
+    if type(open_only) is not bool:
+        raise ValueError("open_only must be boolean.")
+
+    if type(limit) is not int or not 1 <= limit <= 50:
+        raise ValueError("limit must be between 1 and 50.")
+
+    params = {
+        "city": city,
+        "q": query,
+        "diet": diet,
+        "max_price": max_price,
+        "spice_min": spice_min,
+        "spice_max": spice_max,
+        "allergens": valid_allergens(allergens),
+        "open_only": open_only,
+        "limit": limit,
+    }
+
+    return api_request("GET", "/dishes/search", params=params)
+
+
+
 @mcp.tool()
 def get_menu(
     restaurant_id: str,
